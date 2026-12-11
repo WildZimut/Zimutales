@@ -1,29 +1,3 @@
-# Flutter / Dart
-.dart_tool/
-.packages
-build/
-.flutter-plugins
-.flutter-plugins-dependencies
-.pub-cache/
-.pub/
-coverage/
-
-# IDE
-.idea/
-*.iml
-.vscode/
-
-# Plateforme
-# android/ est versionné (coque générée par `flutter create`, puis adaptée :
-# config de signature release dans android/app/build.gradle).
-
-# Keystore et secrets de signature : jamais dans le dépôt.
-key.properties
-*.jks
-*.keystore
-*.p12
-
-# Divers
-*.log
-.DS_Store
-
+{"result":{"content":[{"text":"successfully downloaded text file (SHA: 3dd31e5e3380fac2a10f89e9549c4c45e1272eec)","type":"text"},{"resource":{"mimeType":"text/plain; charset=utf-8","text":"# Flutter / Dart\n.dart_tool/\n.packages\nbuild/\n.flutter-plugins\n.flutter-plugins-dependencies\n.pub-cache/\n.pub/\ncoverage/\n\n# IDE\n.idea/\n*.iml\n.vscode/\n\n# Plateforme\n# android/ est versionné (coque générée par `flutter create`, puis adaptée :\n# config de signature release dans android/app/build.gradle).\n\n# Keystore et secrets de signature : jamais dans le dépôt.\nkey.properties\n*.jks\n*.keystore\n*.p12
+*.p12.b64
+zimutales-release.p12*\n\n# Divers\n*.log\n.DS_Store\n\n","uri":"repo://WildZimut/Zimutales/sha/d944e2dae7afd16ddc278f613efe85cef3fba79b/contents/.gitignore"},"type":"resource"}]}}
