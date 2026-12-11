@@ -33,8 +33,6 @@ ThemeData themeLecture(ThemeLecture t) {
       onSecondary: Colors.white,
       surface: c.carte,
       onSurface: c.txt,
-      background: c.bg,
-      onBackground: c.txt,
       error: const Color(0xFFB04F4F),
       onError: Colors.white,
       outline: c.sub,

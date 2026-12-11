@@ -11,7 +11,7 @@ jobs:
     name: Analyse + tests
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
 
@@ -29,10 +29,10 @@ jobs:
           cache: true
 
       - name: Dépendances
-        run: flutter pub get
+        run: flutter pub get 2>&1 | tee pubget.log
 
       - name: Analyse statique (non bloquante, infos non fatals)
-        run: flutter analyze --no-fatal-infos
+        run: flutter analyze --no-fatal-infos 2>&1 | tee analyze.log
 
       - name: Tests (bloquants)
         run: |
@@ -47,22 +47,13 @@ jobs:
           echo "::error::TESTS-ECHEC dernieres lignes du journal :"
           tail -n 25 test.log | sed 's/^/::error::/' || true
 
-      # Diagnostic : pousser les logs complets (analyze + test) sur la branche
-      # diag-logs pour les lire sans accès aux journaux Actions.
-      - name: Pousser les logs de diagnostic sur diag-logs
-        if: always()
+      - name: Log de test en commentaire de PR
+        if: failure() && github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          flutter analyze --no-fatal-infos > diag-analyze.log 2>&1 || true
-          flutter test > diag-test.log 2>&1 || true
-          git config user.name "ci-diag"
-          git config user.email "ci-diag@zimutales"
-          git checkout -B diag-logs origin/diag-logs 2>/dev/null || git checkout -B diag-logs
-          cp diag-analyze.log diag-test.log .
-          git add diag-analyze.log diag-test.log
-          git commit -m "diag: logs analyze+test [ci skip]" || true
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" diag-logs --force
+          { echo '#### :x: Echec job tests'; for f in pubget.log analyze.log test.log; do echo "--- $f"; echo '```'; tail -n 80 "$f" 2>/dev/null; echo '```'; done; } | gh pr comment ${{ github.event.pull_request.number }} --body-file - || true
+
 
   apk:
     name: APK + AAB signés + Release
@@ -121,7 +112,8 @@ jobs:
 
       - name: Avertissement signature debug
         if: env.AVEC_KEYSTORE != 'true'
-        run: echo "::warning::Aucun keystore configuré (secrets ANDROID_KEYSTORE_*) : build signé avec la clé debug, non publiable sur le Play Store."
+        run: |
+          echo "::warning::Aucun keystore configuré (secrets ANDROID_KEYSTORE_*) : build signé clé debug, non publiable Play Store."
 
       # versionCode = n° de run via le pubspec (pas de --build-number sur
       # flutter build en 3.24.4).
