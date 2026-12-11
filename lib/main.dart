@@ -539,12 +539,12 @@ class _LecteurScreenState extends State<LecteurScreen> {
   @override
   void initState() {
     super.initState();
-    idx = widget.livre.progression.clamp(0, widget.livre.pages.length - 1);
+    idx = widget.livre.progression.clamp(0, widget.livre.pages.length - 1).toInt();
   }
 
   void _aller(int n) {
     historique.add(idx);
-    setState(() => idx = n.clamp(0, widget.livre.pages.length - 1));
+    setState(() => idx = n.clamp(0, widget.livre.pages.length - 1).toInt());
     widget.onProgression(idx);
   }
 

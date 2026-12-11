@@ -33,7 +33,17 @@ jobs:
         run: flutter analyze --no-fatal-infos
 
       - name: Tests (bloquants)
-        run: flutter test
+        run: |
+          set -o pipefail
+          flutter test 2>&1 | tee test.log
+
+      # En cas d'échec, remonte les dernières lignes en annotations de check
+      # (lisibles sans se connecter, contrairement aux journaux).
+      - name: Diagnostique d'échec
+        if: failure()
+        run: |
+          echo "::error::TESTS-ECHEC dernieres lignes du journal :"
+          tail -n 25 test.log | sed 's/^/::error::/' || true
 
   apk:
     name: APK + AAB signés + Release

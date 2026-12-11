@@ -97,15 +97,15 @@ class Generateur {
       () => "Une rencontre inattendue changea la donne. Un allié ? Un piège ?",
     ];
 
-    final n = cfg.nbPages.clamp(4, 60);
+    final n = cfg.nbPages.clamp(4, 60).toInt();
     final pages = <PageLivre>[];
     for (var i = 0; i < n; i++) {
       pages.add(PageLivre(texte: gabarits[i % gabarits.length]()));
     }
     if (cfg.interactif) {
       for (var i = 2; i < n - 1; i += 3) {
-        final a = (i + 1).clamp(0, n - 1);
-        final b = (i + 2).clamp(0, n - 1);
+        final a = (i + 1).clamp(0, n - 1).toInt();
+        final b = (i + 2).clamp(0, n - 1).toInt();
         pages[i] = PageLivre(
           texte: pages[i].texte,
           choix: [
@@ -190,7 +190,7 @@ class Generateur {
             (c) => Choix(
               label: (c as Map)["label"]?.toString() ?? "Continuer",
               // l'API renvoie des index base 1 -> base 0, bornés
-              vers: (((c["vers"] as num).toInt()) - 1).clamp(0, rawPages.length - 1),
+              vers: (((c["vers"] as num).toInt()) - 1).clamp(0, rawPages.length - 1).toInt(),
             ),
           )
           .toList();
