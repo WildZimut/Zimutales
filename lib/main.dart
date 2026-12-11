@@ -14,10 +14,11 @@ void main() async {
 /* ---------- Thèmes de lecture (confort visuel) ---------- */
 
 const _couleurs = {
-  ThemeLecture.blanc: (bg: Color(0xFFFAF8F4), txt: Color(0xFF2A2620), sub: Color(0xFF6B6357), carte: Color(0xFFFFFFFF), accent: Color(0xFFB0754F)),
-  ThemeLecture.sepia: (bg: Color(0xFFF1E6D0), txt: Color(0xFF46351F), sub: Color(0xFF8A7452), carte: Color(0xFFEADCC0), accent: Color(0xFF9C5B26)),
-  ThemeLecture.gris: (bg: Color(0xFF9A9A9A), txt: Color(0xFF1E1E1E), sub: Color(0xFF3A3A3A), carte: Color(0xFFABABAB), accent: Color(0xFF2E2E2E)),
-  ThemeLecture.noir: (bg: Color(0xFF14110D), txt: Color(0xFFCFC7BA), sub: Color(0xFF7E766A), carte: Color(0xFF221E18), accent: Color(0xFFD9A86C)),
+  // fond = "couverture" autour de la page dans le lecteur ; page = la feuille
+  ThemeLecture.blanc: (fond: Color(0xFFE7E0D2), page: Color(0xFFFDFAF2), bg: Color(0xFFF6F1E7), txt: Color(0xFF2E2A24), sub: Color(0xFF7A7264), carte: Color(0xFFFFFFFF), accent: Color(0xFFA66A3F)),
+  ThemeLecture.sepia: (fond: Color(0xFFD9C7A4), page: Color(0xFFF7ECD3), bg: Color(0xFFEFE2C4), txt: Color(0xFF453522), sub: Color(0xFF8A7452), carte: Color(0xFFEADBBA), accent: Color(0xFF96591F)),
+  ThemeLecture.gris: (fond: Color(0xFFB8B6AE), page: Color(0xFFE6E4DD), bg: Color(0xFFD5D3CB), txt: Color(0xFF2B2A26), sub: Color(0xFF6E6C64), carte: Color(0xFFDFDDD6), accent: Color(0xFF54524B)),
+  ThemeLecture.noir: (fond: Color(0xFF000000), page: Color(0xFF191510), bg: Color(0xFF12100C), txt: Color(0xFFD8CFBE), sub: Color(0xFF8A8172), carte: Color(0xFF211D17), accent: Color(0xFFD9A86C)),
 };
 
 ThemeData themeLecture(ThemeLecture t) {
@@ -549,9 +550,11 @@ class _LecteurScreenState extends State<LecteurScreen> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final c = _couleurs[widget.reglages.theme]!;
     final page = widget.livre.pages[idx];
     final dernier = idx == widget.livre.pages.length - 1;
     return Scaffold(
+      backgroundColor: c.fond,
       appBar: AppBar(
         title: Text(widget.livre.titre, style: const TextStyle(fontSize: 16)),
         backgroundColor: cs.surface,
@@ -581,16 +584,8 @@ class _LecteurScreenState extends State<LecteurScreen> {
                               backgroundColor: _couleurs[t]!.bg,
                               side: BorderSide(color: actif ? cs.primary : Colors.transparent, width: 2),
                             ),
-                            onPressed: () => widget.onReglages(
-                              Reglages(
-                                theme: t,
-                                fontSize: widget.reglages.fontSize,
-                                maxPages: widget.reglages.maxPages,
-                                apiModel: widget.reglages.apiModel,
-                                apiKey: widget.reglages.apiKey,
-                                useApi: widget.reglages.useApi,
-                              ),
-                            ),
+                            onPressed: () =>
+                                widget.onReglages(widget.reglages.copyWith(theme: t)),
                             child: Text(t.name, style: TextStyle(color: _couleurs[t]!.txt, fontSize: 11)),
                           ),
                         ),
@@ -606,19 +601,28 @@ class _LecteurScreenState extends State<LecteurScreen> {
                         divisions: 9,
                         value: widget.reglages.fontSize,
                         label: "${widget.reglages.fontSize.round()} px",
-                        onChanged: (v) => widget.onReglages(
-                          Reglages(
-                            theme: widget.reglages.theme,
-                            fontSize: v,
-                            maxPages: widget.reglages.maxPages,
-                            apiModel: widget.reglages.apiModel,
-                            apiKey: widget.reglages.apiKey,
-                            useApi: widget.reglages.useApi,
-                          ),
-                        ),
+                        onChanged: (v) =>
+                            widget.onReglages(widget.reglages.copyWith(fontSize: v)),
                       ),
                     ),
                     Text("${widget.reglages.fontSize.round()} px", style: TextStyle(color: cs.outline, fontSize: 12)),
+                  ]),
+                  Row(children: [
+                    Text("Lumière", style: TextStyle(color: cs.outline, fontSize: 12)),
+                    Expanded(
+                      child: Slider(
+                        min: 0.6,
+                        max: 1.0,
+                        divisions: 8,
+                        value: widget.reglages.luminosite,
+                        label: "${(widget.reglages.luminosite * 100).round()} %",
+                        onChanged: (v) => widget.onReglages(
+                          widget.reglages.copyWith(luminosite: v),
+                        ),
+                      ),
+                    ),
+                    Text("${(widget.reglages.luminosite * 100).round()} %",
+                        style: TextStyle(color: cs.outline, fontSize: 12)),
                   ]),
                   if (historique.isNotEmpty)
                     TextButton.icon(
@@ -634,10 +638,27 @@ class _LecteurScreenState extends State<LecteurScreen> {
               ),
             ),
           Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
-              child: Column(
-                children: [
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+              decoration: BoxDecoration(
+                color: c.page,
+                borderRadius: BorderRadius.circular(6),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x40000000),
+                    blurRadius: 14,
+                    offset: Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: Stack(
+                  children: [
+                    SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 18),
+                      child: Column(
+                        children: [
                   Text("— ${idx + 1} / ${widget.livre.pages.length} —",
                       style: TextStyle(color: cs.outline, fontSize: 11, letterSpacing: 2)),
                   const SizedBox(height: 16),
@@ -684,8 +705,22 @@ class _LecteurScreenState extends State<LecteurScreen> {
                       child: const Text("Relire depuis le début"),
                     ),
                   ],
-                  const SizedBox(height: 24),
-                ],
+                        const SizedBox(height: 24),
+                      ],
+                    ),
+                    ),
+                    // Voile sombre : simule la luminosité de l'écran.
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: Container(
+                          color: Colors.black.withOpacity(
+                            (1 - widget.reglages.luminosite) * 0.55,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -760,15 +795,15 @@ class _ReglagesScreenState extends State<ReglagesScreen> {
     super.dispose();
   }
 
-  Reglages _r({ThemeLecture? theme, double? fontSize, int? maxPages, String? apiModel, String? apiKey, bool? useApi}) {
-    final r = widget.reglages;
-    return Reglages(
-      theme: theme ?? r.theme,
-      fontSize: fontSize ?? r.fontSize,
-      maxPages: maxPages ?? r.maxPages,
-      apiModel: apiModel ?? r.apiModel,
-      apiKey: apiKey ?? r.apiKey,
-      useApi: useApi ?? r.useApi,
+  Reglages _r({ThemeLecture? theme, double? fontSize, int? maxPages, String? apiModel, String? apiKey, bool? useApi, double? luminosite}) {
+    return widget.reglages.copyWith(
+      theme: theme,
+      fontSize: fontSize,
+      maxPages: maxPages,
+      apiModel: apiModel,
+      apiKey: apiKey,
+      useApi: useApi,
+      luminosite: luminosite,
     );
   }
 
@@ -838,6 +873,18 @@ class _ReglagesScreenState extends State<ReglagesScreen> {
                     ),
                   ),
                   Text("${r.fontSize.round()} px", style: TextStyle(color: cs.outline, fontSize: 12)),
+                ]),
+                Row(children: [
+                  Text("Lumière", style: TextStyle(color: cs.outline, fontSize: 12)),
+                  Expanded(
+                    child: Slider(
+                      min: 0.6, max: 1.0, divisions: 8,
+                      value: r.luminosite,
+                      label: "${(r.luminosite * 100).round()} %",
+                      onChanged: (v) => widget.onReglages(_r(luminosite: v)),
+                    ),
+                  ),
+                  Text("${(r.luminosite * 100).round()} %", style: TextStyle(color: cs.outline, fontSize: 12)),
                 ]),
               ]),
             ),
