@@ -1,0 +1,925 @@
+/// Zimutales — liseuse Android de livres générés par IA (WildZimut).
+library main;
+
+import "package:flutter/material.dart";
+
+import "models.dart";
+import "services.dart";
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const ZimutalesApp());
+}
+
+/* ---------- Thèmes de lecture (confort visuel) ---------- */
+
+const _couleurs = {
+  ThemeLecture.blanc: (bg: Color(0xFFFAF8F4), txt: Color(0xFF2A2620), sub: Color(0xFF6B6357), carte: Color(0xFFFFFFFF), accent: Color(0xFFB0754F)),
+  ThemeLecture.sepia: (bg: Color(0xFFF1E6D0), txt: Color(0xFF46351F), sub: Color(0xFF8A7452), carte: Color(0xFFEADCC0), accent: Color(0xFF9C5B26)),
+  ThemeLecture.gris: (bg: Color(0xFF9A9A9A), txt: Color(0xFF1E1E1E), sub: Color(0xFF3A3A3A), carte: Color(0xFFABABAB), accent: Color(0xFF2E2E2E)),
+  ThemeLecture.noir: (bg: Color(0xFF14110D), txt: Color(0xFFCFC7BA), sub: Color(0xFF7E766A), carte: Color(0xFF221E18), accent: Color(0xFFD9A86C)),
+};
+
+ThemeData themeLecture(ThemeLecture t) {
+  final c = _couleurs[t]!;
+  return ThemeData(
+    useMaterial3: true,
+    scaffoldBackgroundColor: c.bg,
+    colorScheme: ColorScheme(
+      brightness: t == ThemeLecture.noir ? Brightness.dark : Brightness.light,
+      primary: c.accent,
+      onPrimary: Colors.white,
+      secondary: c.accent,
+      onSecondary: Colors.white,
+      surface: c.carte,
+      onSurface: c.txt,
+      background: c.bg,
+      onBackground: c.txt,
+      error: const Color(0xFFB04F4F),
+      onError: Colors.white,
+      outline: c.sub,
+    ),
+    textTheme: TextTheme(
+      bodyMedium: TextStyle(color: c.txt),
+      bodyLarge: TextStyle(color: c.txt),
+      titleLarge: TextStyle(color: c.txt, fontWeight: FontWeight.bold),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: c.carte,
+      labelStyle: TextStyle(color: c.sub),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+    ),
+    sliderTheme: SliderThemeData(activeTrackColor: c.accent, thumbColor: c.accent),
+    switchTheme: SwitchThemeData(thumbColor: WidgetStateProperty.all(Colors.white)),
+  );
+}
+
+/* ---------- Application ---------- */
+
+class ZimutalesApp extends StatefulWidget {
+  const ZimutalesApp({super.key});
+
+  @override
+  State<ZimutalesApp> createState() => _ZimutalesAppState();
+}
+
+class _ZimutalesAppState extends State<ZimutalesApp> {
+  Reglages reglages = Reglages();
+  Profil profil = Profil();
+  List<Livre> livres = [];
+  bool charge = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _charger();
+  }
+
+  Future<void> _charger() async {
+    reglages = await Stockage.chargerReglages();
+    profil = await Stockage.chargerProfil();
+    livres = await Stockage.chargerLivres();
+    if (mounted) setState(() => charge = true);
+  }
+
+  void majReglages(Reglages r) {
+    setState(() => reglages = r);
+    Stockage.sauvegarderReglages(r);
+  }
+
+  void majProfil(Profil p) {
+    setState(() => profil = p);
+    Stockage.sauvegarderProfil(p);
+  }
+
+  void majLivres(List<Livre> l) {
+    setState(() => livres = l);
+    Stockage.sauvegarderLivres(l);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: "Zimutales",
+      debugShowCheckedModeBanner: false,
+      theme: themeLecture(reglages.theme),
+      home: !charge
+          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : BibliothequeScreen(
+              reglages: reglages,
+              profil: profil,
+              livres: livres,
+              onReglages: majReglages,
+              onProfil: majProfil,
+              onLivres: majLivres,
+            ),
+    );
+  }
+}
+
+/* ---------- Bibliothèque ---------- */
+
+class BibliothequeScreen extends StatelessWidget {
+  final Reglages reglages;
+  final Profil profil;
+  final List<Livre> livres;
+  final void Function(Reglages) onReglages;
+  final void Function(Profil) onProfil;
+  final void Function(List<Livre>) onLivres;
+
+  const BibliothequeScreen({
+    super.key,
+    required this.reglages,
+    required this.profil,
+    required this.livres,
+    required this.onReglages,
+    required this.onProfil,
+    required this.onLivres,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text("Ma bibliothèque"),
+        backgroundColor: cs.surface,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ReglagesScreen(
+                  reglages: reglages,
+                  profil: profil,
+                  livres: livres,
+                  onReglages: onReglages,
+                  onProfil: onProfil,
+                  onLivres: onLivres,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: livres.isEmpty
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.menu_book_outlined, size: 48, color: cs.outline),
+                    const SizedBox(height: 12),
+                    const Text("Bibliothèque vide", style: TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 4),
+                    Text(
+                      "Créez votre premier livre généré par IA avec le bouton +",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: cs.outline, fontSize: 13),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.all(16),
+              itemCount: livres.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (context, i) {
+                final l = livres[i];
+                final pct = l.pages.isEmpty ? 0 : (l.progression / (l.pages.length - 1)).clamp(0, 1);
+                return Dismissible(
+                  key: Key(l.id),
+                  direction: DismissDirection.endToStart,
+                  background: Container(
+                    color: cs.error,
+                    alignment: Alignment.centerRight,
+                    padding: const EdgeInsets.only(right: 20),
+                    child: const Icon(Icons.delete_outline, color: Colors.white),
+                  ),
+                  onDismissed: (_) => onLivres(livres.where((b) => b.id != l.id).toList()),
+                  child: Card(
+                    color: cs.surface,
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: cs.primary,
+                        child: const Icon(Icons.menu_book, color: Colors.white),
+                      ),
+                      title: Text(l.titre, style: const TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            "${l.genre} · ${l.pages.length} p. · ${l.interactif ? 'Interactif' : 'Standard'}",
+                            style: TextStyle(color: cs.outline, fontSize: 12),
+                          ),
+                          if (pct > 0) ...[
+                            const SizedBox(height: 6),
+                            LinearProgressIndicator(value: pct.toDouble(), minHeight: 4),
+                          ],
+                        ],
+                      ),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => LecteurScreen(
+                            livre: l,
+                            reglages: reglages,
+                            onReglages: onReglages,
+                            onProgression: (idx) {
+                              l.progression = idx;
+                              onLivres(List.of(livres));
+                            },
+                          ),
+                        ),
+                      ).then((_) => onLivres(List.of(livres))),
+                    ),
+                  ),
+                );
+              },
+            ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => CreationScreen(
+              reglages: reglages,
+              profil: profil,
+              onLivreCree: (livre) {
+                onLivres([livre, ...livres]);
+                Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => LecteurScreen(
+                      livre: livre,
+                      reglages: reglages,
+                      onReglages: onReglages,
+                      onProgression: (_) {},
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}
+
+/* ---------- Création d'un livre ---------- */
+
+const _genres = ["Aventure", "Fantasy", "Policier", "Science-fiction", "Conte", "Horreur douce", "Romance", "Western"];
+const _styles = ["Roman classique", "Jeunesse", "Poétique", "Humoristique", "Trépidant", "Contemplatif"];
+
+class CreationScreen extends StatefulWidget {
+  final Reglages reglages;
+  final Profil profil;
+  final void Function(Livre) onLivreCree;
+
+  const CreationScreen({
+    super.key,
+    required this.reglages,
+    required this.profil,
+    required this.onLivreCree,
+  });
+
+  @override
+  State<CreationScreen> createState() => _CreationScreenState();
+}
+
+class _CreationScreenState extends State<CreationScreen> {
+  final _titre = TextEditingController();
+  final _motsCles = TextEditingController();
+  final _synopsis = TextEditingController();
+  String genre = _genres.first;
+  String style = _styles.first;
+  bool interactif = true;
+  late double nbPages;
+
+  @override
+  void initState() {
+    super.initState();
+    nbPages = (widget.reglages.maxPages / 2).clamp(4, widget.reglages.maxPages).toDouble();
+  }
+
+  @override
+  void dispose() {
+    _titre.dispose();
+    _motsCles.dispose();
+    _synopsis.dispose();
+    super.dispose();
+  }
+
+  Future<void> _generer() async {
+    final cfg = ConfigLivre(
+      titre: _titre.text.trim(),
+      genre: genre,
+      style: style,
+      motsCles: _motsCles.text.trim(),
+      synopsis: _synopsis.text.trim(),
+      interactif: interactif,
+      nbPages: nbPages.round(),
+      hero: widget.profil.etreHero && widget.profil.nom.isNotEmpty
+          ? widget.profil.nom
+          : "le héros",
+    );
+    final pages = await Navigator.push<List<PageLivre>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => GenerationScreen(cfg: cfg, reglages: widget.reglages),
+      ),
+    );
+    if (pages == null || !mounted) return;
+    final livre = Livre(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      titre: cfg.titre,
+      genre: cfg.genre,
+      style: cfg.style,
+      motsCles: cfg.motsCles,
+      synopsis: cfg.synopsis,
+      interactif: cfg.interactif,
+      hero: cfg.hero,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+      pages: pages,
+    );
+    widget.onLivreCree(livre);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final hero = widget.profil.etreHero && widget.profil.nom.isNotEmpty
+        ? widget.profil.nom
+        : "le héros";
+    return Scaffold(
+      appBar: AppBar(title: const Text("Nouveau livre"), backgroundColor: cs.surface),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          TextField(
+            controller: _titre,
+            decoration: const InputDecoration(labelText: "Titre"),
+          ),
+          const SizedBox(height: 14),
+          Text("Type de livre", style: TextStyle(color: cs.outline, fontSize: 12, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: Text("Standard"), icon: Icon(Icons.chrome_reader_mode_outlined)),
+              ButtonSegment(value: true, label: Text("Interactif"), icon: Icon(Icons.alt_route)),
+            ],
+            selected: {interactif},
+            onSelectionChanged: (s) => setState(() => interactif = s.first),
+          ),
+          const SizedBox(height: 14),
+          Row(children: [
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                value: genre,
+                decoration: const InputDecoration(labelText: "Genre"),
+                items: _genres.map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
+                onChanged: (v) => setState(() => genre = v!),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                value: style,
+                decoration: const InputDecoration(labelText: "Style"),
+                items: _styles.map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis))).toList(),
+                onChanged: (v) => setState(() => style = v!),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _motsCles,
+            decoration: const InputDecoration(labelText: "Mots-clés", hintText: "phare, tempête, secret de famille…"),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _synopsis,
+            maxLines: 3,
+            decoration: const InputDecoration(labelText: "Synopsis / pitch (optionnel)"),
+          ),
+          const SizedBox(height: 14),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            Text("Nombre de pages", style: TextStyle(color: cs.outline, fontSize: 12, fontWeight: FontWeight.bold)),
+            Text("${nbPages.round()}", style: const TextStyle(fontWeight: FontWeight.bold)),
+          ]),
+          Slider(
+            min: 4,
+            max: widget.reglages.maxPages.toDouble(),
+            divisions: widget.reglages.maxPages - 4,
+            value: nbPages,
+            label: "${nbPages.round()}",
+            onChanged: (v) => setState(() => nbPages = v),
+          ),
+          Text(
+            "Le héros sera « $hero » (réglage du profil).",
+            style: TextStyle(color: cs.outline, fontSize: 12),
+          ),
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            onPressed: _titre.text.trim().length > 1 ? _generer : null,
+            icon: const Icon(Icons.auto_awesome),
+            label: const Text("Générer avec l'IA"),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/* ---------- Génération (progress + repli) ---------- */
+
+class GenerationScreen extends StatefulWidget {
+  final ConfigLivre cfg;
+  final Reglages reglages;
+  const GenerationScreen({super.key, required this.cfg, required this.reglages});
+
+  @override
+  State<GenerationScreen> createState() => _GenerationScreenState();
+}
+
+class _GenerationScreenState extends State<GenerationScreen> {
+  double progress = 0.05;
+  String? erreur;
+
+  @override
+  void initState() {
+    super.initState();
+    _lancer();
+  }
+
+  Future<void> _lancer() async {
+    setState(() { erreur = null; progress = 0.2; });
+    List<PageLivre>? pages;
+    if (widget.reglages.useApi && widget.reglages.apiKey.isNotEmpty) {
+      try {
+        setState(() => progress = 0.4);
+        pages = await Generateur.apiMistral(widget.cfg, widget.reglages.apiModel, widget.reglages.apiKey);
+      } catch (e) {
+        erreur = e.toString();
+      }
+    }
+    pages ??= Generateur.simuler(widget.cfg);
+    if (!mounted) return;
+    setState(() => progress = 1.0);
+    await Future.delayed(const Duration(milliseconds: 400));
+    if (mounted) Navigator.pop(context, pages);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text("Génération"), backgroundColor: cs.surface),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(height: 20),
+              Text("« ${widget.cfg.titre} »", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+              const SizedBox(height: 6),
+              Text(
+                widget.reglages.useApi && widget.reglages.apiKey.isNotEmpty
+                    ? "API Mistral · ${widget.reglages.apiModel}"
+                    : "Génération simulée (clé API dans Réglages pour l'API réelle)",
+                style: TextStyle(color: cs.outline, fontSize: 12),
+              ),
+              const SizedBox(height: 16),
+              LinearProgressIndicator(value: progress),
+              if (erreur != null) ...[
+                const SizedBox(height: 16),
+                Text("Appel API en échec : $erreur — repli sur la génération simulée.",
+                    style: TextStyle(color: cs.error, fontSize: 12), textAlign: TextAlign.center),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/* ---------- Lecteur ---------- */
+
+class LecteurScreen extends StatefulWidget {
+  final Livre livre;
+  final Reglages reglages;
+  final void Function(Reglages) onReglages;
+  final void Function(int) onProgression;
+
+  const LecteurScreen({
+    super.key,
+    required this.livre,
+    required this.reglages,
+    required this.onReglages,
+    required this.onProgression,
+  });
+
+  @override
+  State<LecteurScreen> createState() => _LecteurScreenState();
+}
+
+class _LecteurScreenState extends State<LecteurScreen> {
+  late int idx;
+  bool barreVisible = false;
+  final List<int> historique = [];
+
+  @override
+  void initState() {
+    super.initState();
+    idx = widget.livre.progression.clamp(0, widget.livre.pages.length - 1);
+  }
+
+  void _aller(int n) {
+    historique.add(idx);
+    setState(() => idx = n.clamp(0, widget.livre.pages.length - 1));
+    widget.onProgression(idx);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final page = widget.livre.pages[idx];
+    final dernier = idx == widget.livre.pages.length - 1;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.livre.titre, style: const TextStyle(fontSize: 16)),
+        backgroundColor: cs.surface,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.text_fields),
+            onPressed: () => setState(() => barreVisible = !barreVisible),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (barreVisible)
+            Container(
+              color: cs.surface,
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                children: [
+                  Row(
+                    children: ThemeLecture.values.map((t) {
+                      final actif = widget.reglages.theme == t;
+                      return Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          child: OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: _couleurs[t]!.bg,
+                              side: BorderSide(color: actif ? cs.primary : Colors.transparent, width: 2),
+                            ),
+                            onPressed: () => widget.onReglages(
+                              Reglages(
+                                theme: t,
+                                fontSize: widget.reglages.fontSize,
+                                maxPages: widget.reglages.maxPages,
+                                apiModel: widget.reglages.apiModel,
+                                apiKey: widget.reglages.apiKey,
+                                useApi: widget.reglages.useApi,
+                              ),
+                            ),
+                            child: Text(t.name, style: TextStyle(color: _couleurs[t]!.txt, fontSize: 11)),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  Row(children: [
+                    Text("Taille", style: TextStyle(color: cs.outline, fontSize: 12)),
+                    Expanded(
+                      child: Slider(
+                        min: 15,
+                        max: 24,
+                        divisions: 9,
+                        value: widget.reglages.fontSize,
+                        label: "${widget.reglages.fontSize.round()} px",
+                        onChanged: (v) => widget.onReglages(
+                          Reglages(
+                            theme: widget.reglages.theme,
+                            fontSize: v,
+                            maxPages: widget.reglages.maxPages,
+                            apiModel: widget.reglages.apiModel,
+                            apiKey: widget.reglages.apiKey,
+                            useApi: widget.reglages.useApi,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Text("${widget.reglages.fontSize.round()} px", style: TextStyle(color: cs.outline, fontSize: 12)),
+                  ]),
+                  if (historique.isNotEmpty)
+                    TextButton.icon(
+                      onPressed: () {
+                        final prev = historique.removeLast();
+                        setState(() => idx = prev);
+                        widget.onProgression(idx);
+                      },
+                      icon: const Icon(Icons.undo),
+                      label: const Text("Revenir au dernier choix"),
+                    ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+              child: Column(
+                children: [
+                  Text("— ${idx + 1} / ${widget.livre.pages.length} —",
+                      style: TextStyle(color: cs.outline, fontSize: 11, letterSpacing: 2)),
+                  const SizedBox(height: 16),
+                  Text(
+                    page.texte,
+                    style: TextStyle(
+                      fontSize: widget.reglages.fontSize,
+                      height: 1.75,
+                      fontFamily: "serif",
+                    ),
+                  ),
+                  if (page.choix.isNotEmpty && !page.fin) ...[
+                    const SizedBox(height: 28),
+                    Text("QUE FAITES-VOUS ?",
+                        style: TextStyle(color: cs.outline, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1)),
+                    const SizedBox(height: 10),
+                    for (var i = 0; i < page.choix.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: cs.surface,
+                              padding: const EdgeInsets.all(14),
+                              alignment: Alignment.centerLeft,
+                            ),
+                            onPressed: () => _aller(page.choix[i].vers),
+                            child: Text("${i + 1}. ${page.choix[i].label}"),
+                          ),
+                        ),
+                      ),
+                  ],
+                  if (page.fin) ...[
+                    const SizedBox(height: 32),
+                    Text("FIN", style: TextStyle(color: cs.outline, letterSpacing: 6, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: () {
+                        historique.clear();
+                        setState(() => idx = 0);
+                        widget.onProgression(0);
+                      },
+                      child: const Text("Relire depuis le début"),
+                    ),
+                  ],
+                  const SizedBox(height: 24),
+                ],
+              ),
+            ),
+          ),
+          Container(
+            color: cs.surface,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.chevron_left),
+                  onPressed: idx > 0 ? () => _aller(idx - 1) : null,
+                ),
+                Expanded(
+                  child: LinearProgressIndicator(
+                    value: (idx + 1) / widget.livre.pages.length,
+                    minHeight: 4,
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.chevron_right),
+                  onPressed: (!dernier || page.choix.isNotEmpty) ? () => _aller(idx + 1) : null,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/* ---------- Réglages ---------- */
+
+class ReglagesScreen extends StatefulWidget {
+  final Reglages reglages;
+  final Profil profil;
+  final List<Livre> livres;
+  final void Function(Reglages) onReglages;
+  final void Function(Profil) onProfil;
+  final void Function(List<Livre>) onLivres;
+
+  const ReglagesScreen({
+    super.key,
+    required this.reglages,
+    required this.profil,
+    required this.livres,
+    required this.onReglages,
+    required this.onProfil,
+    required this.onLivres,
+  });
+
+  @override
+  State<ReglagesScreen> createState() => _ReglagesScreenState();
+}
+
+class _ReglagesScreenState extends State<ReglagesScreen> {
+  late TextEditingController _nom;
+  late TextEditingController _apiKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _nom = TextEditingController(text: widget.profil.nom);
+    _apiKey = TextEditingController(text: widget.reglages.apiKey);
+  }
+
+  @override
+  void dispose() {
+    // Leçon Azimiam : un contrôleur de champ vit dans le widget qui le possède.
+    _nom.dispose();
+    _apiKey.dispose();
+    super.dispose();
+  }
+
+  Reglages _r({ThemeLecture? theme, double? fontSize, int? maxPages, String? apiModel, String? apiKey, bool? useApi}) {
+    final r = widget.reglages;
+    return Reglages(
+      theme: theme ?? r.theme,
+      fontSize: fontSize ?? r.fontSize,
+      maxPages: maxPages ?? r.maxPages,
+      apiModel: apiModel ?? r.apiModel,
+      apiKey: apiKey ?? r.apiKey,
+      useApi: useApi ?? r.useApi,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final r = widget.reglages;
+    return Scaffold(
+      appBar: AppBar(title: const Text("Réglages"), backgroundColor: cs.surface),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            color: cs.surface,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text("Profil", style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _nom,
+                  decoration: const InputDecoration(labelText: "Votre nom (si vous êtes le héros)"),
+                  onChanged: (v) {
+                    final p = Profil(nom: v, etreHero: widget.profil.etreHero);
+                    widget.onProfil(p);
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text("Être le héros / l'héroïne de mes livres"),
+                  value: widget.profil.etreHero,
+                  onChanged: (v) => widget.onProfil(Profil(nom: widget.profil.nom, etreHero: v)),
+                ),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            color: cs.surface,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text("Lecture", style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  children: ThemeLecture.values.map((t) {
+                    final actif = r.theme == t;
+                    return ChoiceChip(
+                      label: Text(t.name, style: TextStyle(color: actif ? Colors.white : _couleurs[t]!.txt)),
+                      selected: actif,
+                      backgroundColor: _couleurs[t]!.bg,
+                      selectedColor: cs.primary,
+                      onSelected: (_) => widget.onReglages(_r(theme: t)),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 8),
+                Row(children: [
+                  Text("Taille du texte", style: TextStyle(color: cs.outline, fontSize: 12)),
+                  Expanded(
+                    child: Slider(
+                      min: 15, max: 24, divisions: 9,
+                      value: r.fontSize,
+                      label: "${r.fontSize.round()} px",
+                      onChanged: (v) => widget.onReglages(_r(fontSize: v)),
+                    ),
+                  ),
+                  Text("${r.fontSize.round()} px", style: TextStyle(color: cs.outline, fontSize: 12)),
+                ]),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            color: cs.surface,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text("Création", style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 10),
+                Row(children: [
+                  Text("Pages max par livre", style: TextStyle(color: cs.outline, fontSize: 12)),
+                  Expanded(
+                    child: Slider(
+                      min: 10, max: 60, divisions: 50,
+                      value: r.maxPages.toDouble(),
+                      label: "${r.maxPages}",
+                      onChanged: (v) => widget.onReglages(_r(maxPages: v.round())),
+                    ),
+                  ),
+                  Text("${r.maxPages}", style: const TextStyle(fontWeight: FontWeight.bold)),
+                ]),
+                Text("Recommandation : 30 pages max pour le confort de lecture.",
+                    style: TextStyle(color: cs.outline, fontSize: 11)),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            color: cs.surface,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text("Génération IA (API Mistral)", style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                Text(
+                  "Clé stockée uniquement sur l'appareil (BYOK). Sans clé, la génération est simulée localement.",
+                  style: TextStyle(color: cs.outline, fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _apiKey,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: "Clé API Mistral"),
+                  onChanged: (v) => widget.onReglages(_r(apiKey: v, useApi: v.isEmpty ? false : r.useApi)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text("Appeler l'API réelle à la création"),
+                  subtitle: Text("Modèle : ${r.apiModel}", style: TextStyle(color: cs.outline, fontSize: 12)),
+                  value: r.useApi && r.apiKey.isNotEmpty,
+                  onChanged: r.apiKey.isEmpty ? null : (v) => widget.onReglages(_r(useApi: v)),
+                ),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            color: cs.surface,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text("Bibliothèque", style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(foregroundColor: cs.error),
+                    onPressed: () => widget.onLivres([]),
+                    icon: const Icon(Icons.delete_sweep_outlined),
+                    label: Text("Vider la bibliothèque (${widget.livres.length})"),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

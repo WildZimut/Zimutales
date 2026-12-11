@@ -1,0 +1,218 @@
+name: Build APK + AAB
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    name: Analyse + tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          # Épinglé : la coque android/ (AGP 8.1.0, Gradle 8.3) est celle
+          # générée sous Flutter 3.24.4 ; un Flutter plus récent la rejette
+          # à la configuration Gradle (leçon Azimiam).
+          flutter-version: 3.24.4
+          cache: true
+
+      - name: Dépendances
+        run: flutter pub get
+
+      - name: Analyse statique (non bloquante, infos non fatals)
+        run: flutter analyze --no-fatal-infos
+
+      - name: Tests (bloquants)
+        run: flutter test
+
+  apk:
+    name: APK + AAB signés + Release
+    runs-on: ubuntu-latest
+    needs: tests
+    permissions:
+      contents: write
+    env:
+      AVEC_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      PR_NUM: ${{ github.event.pull_request.number || '' }}
+      MERGE_PR_NUM: ''
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.24.4
+          cache: true
+
+      - name: Détecter le n° de PR du merge (push sur main)
+        if: github.event_name == 'push'
+        run: |
+          MERGE_PR=$(git log -1 --pretty=%s | sed -n 's/.*Merge pull request #\([0-9][0-9]*\).*/\1/p')
+          echo "MERGE_PR_NUM=$MERGE_PR" >> "$GITHUB_ENV"
+          echo "PR du merge : ${MERGE_PR:-aucune}"
+
+      # Les binaires du dépôt (wrapper Gradle, icônes) sont stockés en
+      # Base64 (*.b64) : on les redécode en place avant le build.
+      - name: Décoder les binaires (.b64)
+        run: |
+          find . -name '*.b64' -print0 | while IFS= read -r -d '' f; do
+            base64 -d "$f" > "${f%.b64}" && rm "$f"
+          done
+          chmod +x android/gradlew
+
+      - name: Dépendances
+        run: flutter pub get
+
+      # Signature : uniquement si les secrets GitHub sont configurés.
+      # Sinon build.gradle replie sur la clé debug + avertissement CI.
+      - name: Configurer la signature (secrets)
+        if: env.AVEC_KEYSTORE == 'true'
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > android/app/zimutales-release.p12
+          cat > android/key.properties <<PROPS
+          storeFile=zimutales-release.p12
+          storePassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          keyAlias=${{ secrets.ANDROID_KEYSTORE_ALIAS }}
+          keyPassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          PROPS
+
+      - name: Avertissement signature debug
+        if: env.AVEC_KEYSTORE != 'true'
+        run: echo "::warning::Aucun keystore configuré (secrets ANDROID_KEYSTORE_*) : build signé avec la clé debug, non publiable sur le Play Store."
+
+      # versionCode = n° de run via le pubspec (pas de --build-number sur
+      # flutter build en 3.24.4).
+      - name: Version par n° de build (+ n° de PR si pull request)
+        run: |
+          VERSION_BASE=$(grep '^version:' pubspec.yaml | sed 's/version: *//' | cut -d '+' -f 1)
+          echo "VERSION_BASE=$VERSION_BASE" >> "$GITHUB_ENV"
+          if [ -n "$PR_NUM" ]; then
+            sed -i -E "s/^version: .*/version: ${VERSION_BASE}-pr${PR_NUM}+${GITHUB_RUN_NUMBER}/" pubspec.yaml
+          else
+            sed -i -E "s/^version: .*/version: ${VERSION_BASE}+${GITHUB_RUN_NUMBER}/" pubspec.yaml
+          fi
+          grep '^version:' pubspec.yaml
+
+      - name: Build APK release
+        run: |
+          set -o pipefail
+          flutter build apk --release 2>&1 | tee build-apk.log
+
+      - name: Build AAB release (Play Store)
+        run: |
+          set -o pipefail
+          flutter build appbundle --release 2>&1 | tee build-aab.log
+
+      # Anti-régression (leçon Azimiam v0.5.1) : l'APK release DOIT contenir
+      # la permission INTERNET, déclarée dans le manifest main — sinon aucun
+      # appel à api.mistral.ai depuis l'APK release.
+      - name: Vérifier la permission INTERNET dans l'APK
+        run: |
+          AAPT=$(ls /usr/local/lib/android/sdk/build-tools/*/aapt 2>/dev/null | sort -V | tail -1)
+          if [ -z "$AAPT" ]; then
+            echo "::warning::aapt introuvable, vérification INTERNET sautée"
+            exit 0
+          fi
+          APK=$(ls build/app/outputs/flutter-apk/*.apk | head -1)
+          "$AAPT" dump permissions "$APK" | grep -q "android.permission.INTERNET" || {
+            echo "::error::Permission INTERNET absente de l'APK release ! Vérifiez android/app/src/main/AndroidManifest.xml."
+            exit 1
+          }
+          echo "Permission INTERNET : présente."
+
+      - name: Nommer les builds (version + n° de build + n° de PR)
+        run: |
+          if [ -n "$PR_NUM" ]; then
+            SUFFIX="-pr${PR_NUM}-${GITHUB_RUN_NUMBER}"
+          elif [ -n "$MERGE_PR_NUM" ]; then
+            SUFFIX="-${GITHUB_RUN_NUMBER}-pr${MERGE_PR_NUM}"
+          else
+            SUFFIX="-${GITHUB_RUN_NUMBER}"
+          fi
+          APK_FINAL="zimutales-v${VERSION_BASE}${SUFFIX}.apk"
+          AAB_FINAL="zimutales-v${VERSION_BASE}${SUFFIX}.aab"
+          cp build/app/outputs/flutter-apk/app-release.apk "$APK_FINAL"
+          cp build/app/outputs/bundle/release/app-release.aab "$AAB_FINAL"
+          echo "APK_FINAL=$APK_FINAL" >> "$GITHUB_ENV"
+          echo "AAB_FINAL=$AAB_FINAL" >> "$GITHUB_ENV"
+          echo "Builds : $APK_FINAL / $AAB_FINAL"
+
+      - name: Diagnostique d'échec
+        if: failure()
+        run: |
+          echo "::error::BUILD-ECHEC dernières lignes APK :"
+          tail -n 15 build-apk.log 2>/dev/null | sed 's/^/::error::/' || true
+          echo "::error::BUILD-ECHEC dernières lignes AAB :"
+          tail -n 15 build-aab.log 2>/dev/null | sed 's/^/::error::/' || true
+
+      # Publie (ou met à jour) la Release v<version> avec l'APK ET l'AAB.
+      - name: Publier la Release GitHub (APK + AAB)
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${VERSION_BASE}"
+          NOTES="APK Android + AAB Play Store signés ($TAG, build n°${GITHUB_RUN_NUMBER})."
+          if [ -n "$MERGE_PR_NUM" ]; then
+            NOTES="$NOTES Fusion de la PR #${MERGE_PR_NUM}."
+          fi
+          NOTES="$NOTES Voir le README pour l'installation et la clé API Mistral."
+          echo "Publication de $TAG -> $APK_FINAL + $AAB_FINAL"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_FINAL" "$AAB_FINAL" --clobber
+          else
+            gh release create "$TAG" "$APK_FINAL" "$AAB_FINAL" \
+              --title "Zimutales $TAG" \
+              --notes "$NOTES"
+          fi
+
+      # Nettoyage : on ne garde dans la Release que les builds de la dernière
+      # génération pour éviter d'installer un build périmé.
+      - name: Nettoyer la Release (dernier build uniquement)
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${VERSION_BASE}"
+          REL_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.id' 2>/dev/null || true)
+          if [ -z "$REL_ID" ]; then
+            echo "Release ${TAG} introuvable : aucun nettoyage."
+            exit 0
+          fi
+          echo "Release ${TAG} (id ${REL_ID}) : on garde ${APK_FINAL} et ${AAB_FINAL}"
+          gh api "repos/${GITHUB_REPOSITORY}/releases/${REL_ID}/assets?per_page=100" \
+            --paginate --jq '.[] | "\(.id)\t\(.name)"' |
+          while IFS=$'\t' read -r id nom; do
+            case "$nom" in
+              zimutales-*.apk|zimutales-*.aab)
+                if [ "$nom" != "$APK_FINAL" ] && [ "$nom" != "$AAB_FINAL" ]; then
+                  echo "  suppression de l'ancien build : ${nom} (id ${id})"
+                  gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${id}" || true
+                fi
+                ;;
+            esac
+          done || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zimutales-release-apk
+          path: ${{ env.APK_FINAL }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zimutales-release-aab
+          path: ${{ env.AAB_FINAL }}

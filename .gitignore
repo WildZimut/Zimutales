@@ -1,0 +1,29 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+coverage/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Plateforme
+# android/ est versionné (coque générée par `flutter create`, puis adaptée :
+# config de signature release dans android/app/build.gradle).
+
+# Keystore et secrets de signature : jamais dans le dépôt.
+key.properties
+*.jks
+*.keystore
+*.p12
+
+# Divers
+*.log
+.DS_Store
+
