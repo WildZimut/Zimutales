@@ -1,23 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Même design que les mipmap PNG : assiette + fourchette/couteau blancs
-     sur fond transparent (le fond vert vient de ic_launcher_background).
+<!-- Zimutales : livre ouvert crème + étincelle ambre (IA) sur fond transparent
+     (le fond #2E2419 vient de ic_launcher_background).
      Grille 108dp, zone sûre centrale ~66dp : le dessin tient dans 21..87. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- assiette : anneau (cercle extérieur + intérieur en even-odd) -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M32,54 a22,22 0 1,0 44,0 a22,22 0 1,0 -44,0 Z M40,54 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0 Z" />
-    <!-- fourchette (gauche) : 3 dents + col + manche -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M22,25 h2 v12 h-2 Z M25,25 h2 v12 h-2 Z M28,25 h2 v12 h-2 Z M22.5,37 h7 v6 h-7 Z M24.5,43 h4 v27 h-4 Z" />
-    <!-- couteau (droite) : lame + manche -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M78,26 h7 v18 l-7,6 Z M79.5,45 h4 v25 h-4 Z" />
+    <!-- page gauche -->
+    <path android:fillColor="#F5EBD7"
+        android:pathData="M26,42 C33,38.5 44,38.5 54,41.5 L54,74 C44,71 33,71 26,74.5 Z" />
+    <!-- page droite -->
+    <path android:fillColor="#EFE3CC"
+        android:pathData="M82,42 C75,38.5 64,38.5 54,41.5 L54,74 C64,71 75,71 82,74.5 Z" />
+    <!-- lignes de texte, page gauche -->
+    <path android:fillColor="#C9B896"
+        android:pathData="M31,49 L49,49 L49,51 L31,51 Z" />
+    <path android:fillColor="#C9B896"
+        android:pathData="M31,55 L49,55 L49,57 L31,57 Z" />
+    <path android:fillColor="#C9B896"
+        android:pathData="M31,61 L49,61 L49,63 L31,63 Z" />
+    <!-- lignes de texte, page droite -->
+    <path android:fillColor="#BFA87F"
+        android:pathData="M59,49 L77,49 L77,51 L59,51 Z" />
+    <path android:fillColor="#BFA87F"
+        android:pathData="M59,55 L77,55 L77,57 L59,57 Z" />
+    <path android:fillColor="#BFA87F"
+        android:pathData="M59,61 L77,61 L77,63 L59,63 Z" />
+    <!-- reliure -->
+    <path android:fillColor="#F5EBD7"
+        android:pathData="M53,41 L55,41 L55,74.5 L53,74.5 Z" />
+    <!-- étincelle IA (haut droite) -->
+    <path android:fillColor="#D9A86C"
+        android:pathData="M74,22 L76.4,28.6 L83,31 L76.4,33.4 L74,40 L71.6,33.4 L65,31 L71.6,28.6 Z" />
 </vector>

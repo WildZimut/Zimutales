@@ -125,23 +125,89 @@ class Generateur {
     return pages;
   }
 
-  /// Génération réelle via l'API Mistral (BYOK). Lève une exception en cas
-  /// d'échec ; l'appelant replie alors sur [simuler].
+  /// Génération réelle via l'API Mistral (BYOK), par lots de pages pour
+  /// atteindre le nombre de pages demandé (un appel unique renvoie souvent
+  /// moins de pages que demandé). Lève une exception en cas d'échec ;
+  /// l'appelant replie alors sur [simuler].
   static Future<List<PageLivre>> apiMistral(
     ConfigLivre cfg,
     String model,
     String apiKey,
   ) async {
-    final prompt =
-        "Tu es un auteur. Écris un livre de ${cfg.nbPages} pages en français.\n"
-        "Genre: ${cfg.genre}. Style: ${cfg.style}. Titre: \"${cfg.titre}\".\n"
-        "Mots-clés à tisser dans l'histoire: ${cfg.motsCles.isNotEmpty ? cfg.motsCles : 'libres'}.\n"
-        "Synopsis souhaité: ${cfg.synopsis.isNotEmpty ? cfg.synopsis : 'libre'}.\n"
-        "Héros nommé(e) \"${cfg.hero}\". "
-        "${cfg.interactif ? "Livre INTERACTIF : environ 1 page sur 3 se termine par 2 ou 3 choix, chacun pointe vers l'index (base 1) d'une page suivante (champ \"vers\")." : "Livre linéaire : chaque page mène à la suivante."}\n"
-        "Chaque page fait 80 à 140 mots. La dernière page a \"fin\": true.\n"
-        "Réponds UNIQUEMENT avec un JSON valide de la forme:\n"
-        "{\"pages\":[{\"texte\":\"...\",\"choix\":[{\"label\":\"...\",\"vers\":2}],\"fin\":false}]}";
+    const tailleLot = 8;
+    final cible = cfg.nbPages.clamp(4, 60).toInt();
+    final pages = <PageLivre>[];
+    final maxTentatives = (cible / tailleLot).ceil() + 2;
+    var tentative = 0;
+    while (pages.length < cible && tentative < maxTentatives) {
+      tentative++;
+      final restant = cible - pages.length;
+      final lot = restant < tailleLot ? restant : tailleLot;
+      final pageDebut = pages.length + 1;
+      final pageFin = pages.length + lot;
+      final extrait = pages.isEmpty
+          ? null
+          : pages.last.texte.length > 400
+              ? pages.last.texte.substring(pages.last.texte.length - 400)
+              : pages.last.texte;
+      final lotPages = await _appelerLot(
+        cfg, model, apiKey, lot, pageDebut, pageFin, cible, extrait,
+      );
+      if (lotPages.isEmpty) break;
+      pages.addAll(lotPages);
+    }
+    if (pages.isEmpty) throw Exception("Aucune page reçue");
+    final out = pages.take(cible).toList();
+    // Dernière page = fin, sans choix (les choix d'un livre standard sont
+    // de toute façon supprimés dans _appelerLot).
+    out[out.length - 1] = PageLivre(texte: out.last.texte, fin: true);
+    return out;
+  }
+
+  /// Un appel API = un lot de [nb] pages. [pageDebut]/[pageFin] sont des
+  /// numéros absolus (base 1) dans le livre de [total] pages ; [extraitFin]
+  /// est la fin du texte déjà généré (null pour le premier lot).
+  static Future<List<PageLivre>> _appelerLot(
+    ConfigLivre cfg,
+    String model,
+    String apiKey,
+    int nb,
+    int pageDebut,
+    int pageFin,
+    int total,
+    String? extraitFin,
+  ) async {
+    final prompt = StringBuffer()
+      ..write("Tu es un auteur. Livre en français : « ${cfg.titre} » ")
+      ..write("(genre : ${cfg.genre}, style : ${cfg.style}).\n")
+      ..write("Mots-clés à tisser dans l'histoire : ")
+      ..write(cfg.motsCles.isNotEmpty ? cfg.motsCles : "libres")
+      ..write(". Synopsis : ")
+      ..write(cfg.synopsis.isNotEmpty ? cfg.synopsis : "libre")
+      ..write(".\nHéros nommé(e) « ${cfg.hero} ».\n");
+    if (extraitFin == null) {
+      prompt.write(
+        "Écris les pages $pageDebut à $pageFin (le livre fera $total pages au total).\n",
+      );
+    } else {
+      prompt.write(
+        "Le livre compte déjà ${pageDebut - 1} pages. Fin de la dernière page générée : « $extraitFin ».\n",
+      );
+      prompt.write(
+        "Continue l'histoire SANS répéter : écris les pages $pageDebut à $pageFin (total prévu : $total pages).\n",
+      );
+    }
+    prompt.write(cfg.interactif
+        ? "Livre INTERACTIF : environ 1 page sur 3 se termine par 2 ou 3 choix (champ \"choix\"), chacun avec un champ \"vers\" = numéro ABSOLU (base 1) de la page cible, entre 1 et $total.\n"
+        : "Livre LINÉAIRE (standard) : aucun champ \"choix\" dans le JSON, chaque page mène à la suivante.\n");
+    prompt.write("Chaque page fait 80 à 140 mots.\n");
+    if (pageFin >= total) {
+      prompt.write("La page $total doit avoir \"fin\": true.\n");
+    }
+    prompt.write(
+      "Réponds UNIQUEMENT avec un JSON valide de la forme :\n"
+      "{\"pages\":[{\"texte\":\"...\",\"choix\":[{\"label\":\"...\",\"vers\":2}],\"fin\":false}]}",
+    );
 
     final res = await http.post(
       Uri.parse("https://api.mistral.ai/v1/chat/completions"),
@@ -152,7 +218,7 @@ class Generateur {
       body: jsonEncode({
         "model": model,
         "messages": [
-          {"role": "user", "content": prompt}
+          {"role": "user", "content": prompt.toString()}
         ],
         "temperature": 0.8,
         "response_format": {"type": "json_object"},
@@ -162,8 +228,7 @@ class Generateur {
       throw Exception("HTTP ${res.statusCode}");
     }
     final data = jsonDecode(res.body) as Map<String, dynamic>;
-    final content =
-        data["choices"]?[0]?["message"]?["content"];
+    final content = data["choices"]?[0]?["message"]?["content"];
     // Leçon Azimiam v0.8.6 : les modèles de raisonnement renvoient une LISTE
     // de parties (thinking + text) — parser défensivement.
     final String txt;
@@ -181,30 +246,28 @@ class Generateur {
     if (m == null) throw Exception("JSON introuvable dans la réponse");
     final parsed = jsonDecode(m[0]!) as Map<String, dynamic>;
     final rawPages = (parsed["pages"] as List?) ?? const [];
-    if (rawPages.isEmpty) throw Exception("Aucune page reçue");
-    final pages = rawPages.map((p) {
+    return rawPages.map((p) {
       final j = p as Map<String, dynamic>;
-      final choix = ((j["choix"] as List?) ?? [])
-          .where((c) => c is Map && c["vers"] is num)
-          .map(
-            (c) => Choix(
-              label: (c as Map)["label"]?.toString() ?? "Continuer",
-              // l'API renvoie des index base 1 -> base 0, bornés
-              vers: (((c["vers"] as num).toInt()) - 1).clamp(0, rawPages.length - 1).toInt(),
-            ),
-          )
-          .toList();
+      // Livre standard : on ignore tout choix renvoyé malgré tout par le
+      // modèle, pour ne jamais créer de livre interactif par erreur.
+      final choix = cfg.interactif
+          ? ((j["choix"] as List?) ?? [])
+                .where((c) => c is Map && c["vers"] is num)
+                .map(
+                  (c) => Choix(
+                    label: (c as Map)["label"]?.toString() ?? "Continuer",
+                    // numéros absolus base 1 -> base 0, bornés au livre entier
+                    vers:
+                        (((c["vers"] as num).toInt()) - 1).clamp(0, total - 1).toInt(),
+                  ),
+                )
+                .toList()
+          : const <Choix>[];
       return PageLivre(
         texte: j["texte"]?.toString() ?? "",
         choix: choix,
-        fin: j["fin"] == true,
+        fin: j["fin"] == true && pageFin >= total,
       );
     }).toList();
-    pages[pages.length - 1] = PageLivre(
-      texte: pages.last.texte,
-      choix: pages.last.choix,
-      fin: true,
-    );
-    return pages;
   }
 }

@@ -112,6 +112,7 @@ class Reglages {
   String apiModel;
   String apiKey; // BYOK : stockée uniquement sur l'appareil
   bool useApi; // appeler l'API réelle si une clé est renseignée
+  double luminosite; // 0.6..1.0 : voile sombre façon luminosité d'écran
 
   Reglages({
     this.theme = ThemeLecture.sepia,
@@ -120,7 +121,27 @@ class Reglages {
     this.apiModel = "mistral-small-latest",
     this.apiKey = "",
     this.useApi = false,
+    this.luminosite = 1.0,
   });
+
+  Reglages copyWith({
+    ThemeLecture? theme,
+    double? fontSize,
+    int? maxPages,
+    String? apiModel,
+    String? apiKey,
+    bool? useApi,
+    double? luminosite,
+  }) =>
+      Reglages(
+        theme: theme ?? this.theme,
+        fontSize: fontSize ?? this.fontSize,
+        maxPages: maxPages ?? this.maxPages,
+        apiModel: apiModel ?? this.apiModel,
+        apiKey: apiKey ?? this.apiKey,
+        useApi: useApi ?? this.useApi,
+        luminosite: luminosite ?? this.luminosite,
+      );
 
   Map<String, dynamic> toJson() => {
         "theme": theme.name,
@@ -129,6 +150,7 @@ class Reglages {
         "apiModel": apiModel,
         "apiKey": apiKey,
         "useApi": useApi,
+        "luminosite": luminosite,
       };
   factory Reglages.fromJson(Map<String, dynamic> j) => Reglages(
         theme: ThemeLecture.values.firstWhere(
@@ -140,6 +162,7 @@ class Reglages {
         apiModel: j["apiModel"] as String? ?? "mistral-small-latest",
         apiKey: j["apiKey"] as String? ?? "",
         useApi: j["useApi"] as bool? ?? false,
+        luminosite: (j["luminosite"] as num?)?.toDouble() ?? 1.0,
       );
 }
 

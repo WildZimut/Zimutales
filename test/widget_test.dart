@@ -31,6 +31,22 @@ void main() {
     expect(pages.where((p) => p.choix.isNotEmpty).length, greaterThan(0));
   });
 
+  test("Le mode standard (non interactif) ne produit aucun choix", () {
+    final pages = Generateur.simuler(ConfigLivre(
+      titre: "Test",
+      genre: "Conte",
+      style: "Poétique",
+      motsCles: "",
+      synopsis: "",
+      interactif: false,
+      nbPages: 10,
+      hero: "Charlie",
+    ));
+    expect(pages.length, 10);
+    expect(pages.last.fin, isTrue);
+    expect(pages.every((p) => p.choix.isEmpty), isTrue);
+  });
+
   test("Sérialisation aller-retour d'un livre", () {
     final livre = Livre(
       id: "1",

@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Fond de l'icône adaptative Zimutales : brun café profond -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#2E7D32" />
+    <solid android:color="#2E2419" />
 </shape>
