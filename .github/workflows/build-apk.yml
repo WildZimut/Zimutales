@@ -29,10 +29,10 @@ jobs:
           cache: true
 
       - name: Dépendances
-        run: flutter pub get
+        run: flutter pub get 2>&1 | tee pubget.log
 
       - name: Analyse statique (non bloquante, infos non fatals)
-        run: flutter analyze --no-fatal-infos
+        run: flutter analyze --no-fatal-infos 2>&1 | tee analyze.log
 
       - name: Tests (bloquants)
         run: |
@@ -52,7 +52,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          { echo '#### :x: Tests en échec — dernières lignes :'; echo '```'; tail -n 60 test.log; echo '```'; } | gh pr comment ${{ github.event.pull_request.number }} --body-file - || true
+          { echo '#### :x: Echec job tests'; for f in pubget.log analyze.log test.log; do echo "--- $f"; echo '```'; tail -n 80 "$f" 2>/dev/null; echo '```'; done; } | gh pr comment ${{ github.event.pull_request.number }} --body-file - || true
 
 
   apk:
