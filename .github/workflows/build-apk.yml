@@ -10,6 +10,8 @@ jobs:
   tests:
     name: Analyse + tests
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
 
@@ -44,6 +46,13 @@ jobs:
         run: |
           echo "::error::TESTS-ECHEC dernieres lignes du journal :"
           tail -n 25 test.log | sed 's/^/::error::/' || true
+
+      - name: Log de test en commentaire de PR
+        if: failure() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          { echo '#### :x: Tests en échec — dernières lignes :'; echo '```'; tail -n 60 test.log; echo '```'; } | gh pr comment ${{ github.event.pull_request.number }} --body-file - || true
 
 
   apk:
