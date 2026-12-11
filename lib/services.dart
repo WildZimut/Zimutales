@@ -179,7 +179,7 @@ class Generateur {
     }
     final m = RegExp(r"\{[\s\S]*\}").firstMatch(txt);
     if (m == null) throw Exception("JSON introuvable dans la réponse");
-    final parsed = jsonDecode(m[0]) as Map<String, dynamic>;
+    final parsed = jsonDecode(m[0]!) as Map<String, dynamic>;
     final rawPages = (parsed["pages"] as List?) ?? const [];
     if (rawPages.isEmpty) throw Exception("Aucune page reçue");
     final pages = rawPages.map((p) {
