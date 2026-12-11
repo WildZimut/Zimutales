@@ -109,6 +109,9 @@ jobs:
           keyAlias=${{ secrets.ANDROID_KEYSTORE_ALIAS }}
           keyPassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           PROPS
+          # Valide le keystore reconstitué (leçon Azimiam : keytool en CI)
+          keytool -list -v -keystore android/app/zimutales-release.p12 -storetype PKCS12 \
+            -storepass "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" | grep -E "Alias|Owner|Valid" 
 
       - name: Avertissement signature debug
         if: env.AVEC_KEYSTORE != 'true'
@@ -137,6 +140,22 @@ jobs:
         run: |
           set -o pipefail
           flutter build appbundle --release 2>&1 | tee build-aab.log
+
+      # Preuve de signature : affiche le certificat de l'APK release.
+      - name: Vérifier la signature de l'APK (apksigner)
+        run: |
+          APKSIGNER=$(ls /usr/local/lib/android/sdk/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "::warning::apksigner introuvable, vérification de signature sautée"
+            exit 0
+          fi
+          APK=$(ls build/app/outputs/flutter-apk/*.apk | head -1)
+          "$APKSIGNER" verify --print-certs "$APK" | sed 's/^/  /'
+          if [ "$AVEC_KEYSTORE" != "true" ]; then
+            echo "::warning::APK signé avec la clé DEBUG (secrets ANDROID_KEYSTORE_* absents) — non publiable Play Store."
+          else
+            echo "APK signé avec le keystore release (secrets ANDROID_KEYSTORE_*)."
+          fi
 
       # Anti-régression (leçon Azimiam v0.5.1) : l'APK release DOIT contenir
       # la permission INTERNET, déclarée dans le manifest main — sinon aucun
