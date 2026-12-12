@@ -102,16 +102,22 @@ jobs:
       - name: Configurer la signature (secrets)
         if: env.AVEC_KEYSTORE == 'true'
         run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > android/app/zimutales-release.p12
-          cat > android/key.properties <<PROPS
-          storeFile=zimutales-release.p12
-          storePassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          keyAlias=${{ secrets.ANDROID_KEYSTORE_ALIAS }}
-          keyPassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          PROPS
-          # Valide le keystore reconstitué (leçon Azimiam : keytool en CI)
-          keytool -list -v -keystore android/app/zimutales-release.p12 -storetype PKCS12 \
-            -storepass "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" | grep -E "Alias|Owner|Valid" 
+          set -o pipefail
+          B64='${{ secrets.ANDROID_KEYSTORE_BASE64 }}'
+          PW='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}'
+          ALIAS='${{ secrets.ANDROID_KEYSTORE_ALIAS }}'
+          echo "::notice::Secrets lus : base64=${#B64} cars, password=${#PW} cars, alias='$ALIAS'"
+          printf '%s' "$B64" | tr -d ' \t\r\n' | base64 -d > android/app/zimutales-release.p12 || { echo "::error::Décodage base64 de ANDROID_KEYSTORE_BASE64 impossible (${#B64} cars reçus)"; exit 1; }
+          echo "::notice::p12 reconstitué : $(stat -c%s android/app/zimutales-release.p12) octets, sha256=$(sha256sum android/app/zimutales-release.p12 | cut -d' ' -f1), magic=$(head -c 2 android/app/zimutales-release.p12 | od -An -tx1 | tr -d ' \n')"
+          printf 'storeFile=zimutales-release.p12\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$PW" "$ALIAS" "$PW" > android/key.properties
+          if keytool -list -v -keystore android/app/zimutales-release.p12 -storetype PKCS12 -storepass "$PW" > keytool-list.log 2>&1; then
+            grep -E "Alias name|Owner|Valid from|Entry type" keytool-list.log | sed 's/^/::notice::KEYTOOL /'
+            echo "Keystore release valide (alias $ALIAS)."
+          else
+            echo "::error::keytool a rejeté le keystore reconstitué ou le mot de passe (log ci-dessous)"
+            tail -n 25 keytool-list.log | sed 's/^/::error::KEYTOOL /'
+            exit 1
+          fi
 
       - name: Avertissement signature debug
         if: env.AVEC_KEYSTORE != 'true'
@@ -150,7 +156,8 @@ jobs:
             exit 0
           fi
           APK=$(ls build/app/outputs/flutter-apk/*.apk | head -1)
-          "$APKSIGNER" verify --print-certs "$APK" | sed 's/^/  /'
+          "$APKSIGNER" verify --print-certs "$APK" | tee apksigner.log | sed 's/^/  /'
+          grep -E "Signer #1 certificate (DN|SHA-256)" apksigner.log | sed 's/^/::notice::CERT /' || true
           if [ "$AVEC_KEYSTORE" != "true" ]; then
             echo "::warning::APK signé avec la clé DEBUG (secrets ANDROID_KEYSTORE_* absents) — non publiable Play Store."
           else
@@ -198,6 +205,10 @@ jobs:
           tail -n 15 build-apk.log 2>/dev/null | sed 's/^/::error::/' || true
           echo "::error::BUILD-ECHEC dernières lignes AAB :"
           tail -n 15 build-aab.log 2>/dev/null | sed 's/^/::error::/' || true
+          if [ -f keytool-list.log ]; then
+            echo "::error::BUILD-ECHEC keytool-list.log :"
+            tail -n 25 keytool-list.log | sed 's/^/::error::/' || true
+          fi
 
       # Publie (ou met à jour) la Release v<version> avec l'APK ET l'AAB.
       - name: Publier la Release GitHub (APK + AAB)
