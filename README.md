@@ -63,6 +63,12 @@ Les modèles proposés dans les réglages sont définis dans `lib/models.dart`
 
 `.github/workflows/build-apk.yml` : à chaque push sur `main` (et PR), tests bloquants,
 puis build **APK release + AAB release**, vérification de la permission INTERNET dans
-l'APK, et publication des deux fichiers dans la **Release** `v<version>`. Signature :
-secrets `ANDROID_KEYSTORE_BASE64` / `_ALIAS` / `_PASSWORD` (keystore PKCS12), sinon repli
-clé debug avec avertissement.
+l'APK, et publication des deux fichiers dans une **Release** :
+
+- push sur `main` → Release `v<version>` (marquée *Latest*, publiable Play Store) ;
+- pull request → **pré-version** `v<version>-pr<N>`, pour installer l'APK de test
+  directement sans compte GitHub (les artefacts Actions, eux, se téléchargent en zip
+  après connexion).
+
+Signature : secrets `ANDROID_KEYSTORE_BASE64` / `_ALIAS` / `_PASSWORD` (keystore PKCS12),
+sinon repli clé debug avec avertissement.
