@@ -200,6 +200,22 @@ jobs:
           echo "APK_FINAL=$APK_FINAL" >> "$GITHUB_ENV"
           echo "AAB_FINAL=$AAB_FINAL" >> "$GITHUB_ENV"
           echo "Builds : $APK_FINAL / $AAB_FINAL"
+          # Release cible : v<version> pour main, une pré-version par PR
+          # (v<version>-pr<N>) pour que l'APK soit installable sans compte
+          # GitHub, et une pré-version par branche en workflow_dispatch.
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ -n "$PR_NUM" ]; then
+            RELEASE_TAG="v${VERSION_BASE}-pr${PR_NUM}"
+            RELEASE_APERCU=true
+          elif [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            RELEASE_TAG="v${VERSION_BASE}"
+            RELEASE_APERCU=false
+          else
+            RELEASE_TAG="v${VERSION_BASE}-$(printf '%s' "$GITHUB_REF_NAME" | tr '/_' '--')"
+            RELEASE_APERCU=true
+          fi
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+          echo "RELEASE_APERCU=$RELEASE_APERCU" >> "$GITHUB_ENV"
+          echo "Release : $RELEASE_TAG (aperçu : $RELEASE_APERCU)"
 
       - name: Diagnostique d'échec
         if: failure()
@@ -213,35 +229,54 @@ jobs:
             tail -n 25 keytool-list.log | sed 's/^/::error::/' || true
           fi
 
-      # Publie (ou met à jour) la Release v<version> avec l'APK ET l'AAB.
+      # Publie (ou met à jour) la Release avec l'APK ET l'AAB, quel que soit
+      # le déclencheur : v<version> depuis main, pré-version v<version>-pr<N>
+      # depuis une PR. Les artefacts Actions exigent un compte GitHub et se
+      # téléchargent en zip ; la Release donne un APK installable tel quel.
       - name: Publier la Release GitHub (APK + AAB)
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v${VERSION_BASE}"
-          NOTES="APK Android + AAB Play Store signés ($TAG, build n°${GITHUB_RUN_NUMBER})."
-          if [ -n "$MERGE_PR_NUM" ]; then
-            NOTES="$NOTES Fusion de la PR #${MERGE_PR_NUM}."
+          TAG="$RELEASE_TAG"
+          if [ "$RELEASE_APERCU" = "true" ]; then
+            TITRE="Zimutales ${TAG} (aperçu)"
+            NOTES="Aperçu de test, **non publiable sur le Play Store** (build n°${GITHUB_RUN_NUMBER})."
+            if [ -n "$PR_NUM" ]; then
+              NOTES="$NOTES PR #${PR_NUM}."
+            fi
+            NOTES="$NOTES APK Android + AAB signés avec le keystore release."
+          else
+            TITRE="Zimutales ${TAG}"
+            NOTES="APK Android + AAB Play Store signés ($TAG, build n°${GITHUB_RUN_NUMBER})."
+            if [ -n "$MERGE_PR_NUM" ]; then
+              NOTES="$NOTES Fusion de la PR #${MERGE_PR_NUM}."
+            fi
+            NOTES="$NOTES Voir le README pour l'installation et la clé API Mistral."
           fi
-          NOTES="$NOTES Voir le README pour l'installation et la clé API Mistral."
           echo "Publication de $TAG -> $APK_FINAL + $AAB_FINAL"
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" "$APK_FINAL" "$AAB_FINAL" --clobber
+            gh release edit "$TAG" --title "$TITRE" --notes "$NOTES"
+          elif [ "$RELEASE_APERCU" = "true" ]; then
+            gh release create "$TAG" "$APK_FINAL" "$AAB_FINAL" \
+              --title "$TITRE" \
+              --notes "$NOTES" \
+              --prerelease
           else
             gh release create "$TAG" "$APK_FINAL" "$AAB_FINAL" \
-              --title "Zimutales $TAG" \
+              --title "$TITRE" \
               --notes "$NOTES"
           fi
 
       # Nettoyage : on ne garde dans la Release que les builds de la dernière
       # génération pour éviter d'installer un build périmé.
       - name: Nettoyer la Release (dernier build uniquement)
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v${VERSION_BASE}"
+          TAG="$RELEASE_TAG"
           REL_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.id' 2>/dev/null || true)
           if [ -z "$REL_ID" ]; then
             echo "Release ${TAG} introuvable : aucun nettoyage."

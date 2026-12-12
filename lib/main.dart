@@ -1,7 +1,11 @@
 /// Zimutales — liseuse Android de livres générés par IA (WildZimut).
 library main;
 
+import "dart:convert";
+import "dart:io";
+
 import "package:flutter/material.dart";
+import "package:image_picker/image_picker.dart";
 
 import "models.dart";
 import "services.dart";
@@ -212,7 +216,7 @@ class BibliothequeScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            "${l.genre} · ${l.pages.length} p. · ${l.interactif ? 'Interactif' : 'Standard'}",
+                            "${l.genre} · ${l.pages.length} p. · ${l.interactif ? 'Interactif' : 'Standard'}${l.style == styleBandeDessinee ? ' · BD' : ''}",
                             style: TextStyle(color: cs.outline, fontSize: 12),
                           ),
                           if (pct > 0) ...[
@@ -272,8 +276,10 @@ class BibliothequeScreen extends StatelessWidget {
 
 /* ---------- Création d'un livre ---------- */
 
-const _genres = ["Aventure", "Fantasy", "Policier", "Science-fiction", "Conte", "Horreur douce", "Romance", "Western"];
-const _styles = ["Roman classique", "Jeunesse", "Poétique", "Humoristique", "Trépidant", "Contemplatif"];
+/// Liste de modèles complétée par la valeur enregistrée quand celle-ci n'y
+/// figure plus (modèle retiré depuis) : le menu reste toujours cohérent.
+List<ModeleMistral> _modelesAvecValeur(List<ModeleMistral> liste, String valeur) =>
+    liste.any((m) => m.id == valeur) ? liste : [ModeleMistral(valeur, valeur), ...liste];
 
 class CreationScreen extends StatefulWidget {
   final Reglages reglages;
@@ -295,15 +301,65 @@ class _CreationScreenState extends State<CreationScreen> {
   final _titre = TextEditingController();
   final _motsCles = TextEditingController();
   final _synopsis = TextEditingController();
-  String genre = _genres.first;
-  String style = _styles.first;
+  String genre = genresLivre.first;
+  String style = stylesLivre.first;
   bool interactif = true;
   late double nbPages;
+  bool styleLibre = true; // BD : l'IA choisit le style graphique
+  List<String> modelesBd = []; // images modèles, en data URL base64
+
+  /// Une illustration par page : la bande dessinée reste plafonnée à 30 pages.
+  static const int plafondBd = 30;
+
+  bool get _bd => style == styleBandeDessinee;
+
+  int get _maxPages => _bd
+      ? (widget.reglages.maxPages < plafondBd ? widget.reglages.maxPages : plafondBd)
+      : widget.reglages.maxPages;
 
   @override
   void initState() {
     super.initState();
     nbPages = (widget.reglages.maxPages / 2).clamp(4, widget.reglages.maxPages).toDouble();
+    _chargerModeles();
+  }
+
+  Future<void> _chargerModeles() async {
+    final modeles = await Stockage.chargerModelesBd();
+    if (!mounted) return;
+    setState(() => modelesBd = modeles);
+  }
+
+  Future<void> _ajouterModeles() async {
+    try {
+      final choix = await ImagePicker().pickMultiImage(maxWidth: 1600, imageQuality: 85);
+      if (choix.isEmpty) return;
+      final ajouts = <String>[];
+      for (final f in choix) {
+        final octets = await f.readAsBytes();
+        final mime = f.name.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg";
+        ajouts.add("data:$mime;base64,${base64Encode(octets)}");
+      }
+      final total = [...modelesBd, ...ajouts].take(3).toList();
+      await Stockage.sauvegarderModelesBd(total);
+      if (!mounted) return;
+      setState(() {
+        modelesBd = total;
+        styleLibre = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Impossible de lire ces images.")),
+      );
+    }
+  }
+
+  Future<void> _retirerModele(int i) async {
+    final total = List<String>.from(modelesBd)..removeAt(i);
+    await Stockage.sauvegarderModelesBd(total);
+    if (!mounted) return;
+    setState(() => modelesBd = total);
   }
 
   @override
@@ -326,16 +382,23 @@ class _CreationScreenState extends State<CreationScreen> {
       hero: widget.profil.etreHero && widget.profil.nom.isNotEmpty
           ? widget.profil.nom
           : "le héros",
+      styleLibre: styleLibre,
     );
+    final livreId = DateTime.now().millisecondsSinceEpoch.toString();
     final pages = await Navigator.push<List<PageLivre>>(
       context,
       MaterialPageRoute(
-        builder: (_) => GenerationScreen(cfg: cfg, reglages: widget.reglages),
+        builder: (_) => GenerationScreen(
+          cfg: cfg,
+          reglages: widget.reglages,
+          livreId: livreId,
+          modelesBd: _bd && !styleLibre ? modelesBd : const [],
+        ),
       ),
     );
     if (pages == null || !mounted) return;
     final livre = Livre(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      id: livreId,
       titre: cfg.titre,
       genre: cfg.genre,
       style: cfg.style,
@@ -381,7 +444,7 @@ class _CreationScreenState extends State<CreationScreen> {
               child: DropdownButtonFormField<String>(
                 value: genre,
                 decoration: const InputDecoration(labelText: "Genre"),
-                items: _genres.map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
+                items: genresLivre.map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
                 onChanged: (v) => setState(() => genre = v!),
               ),
             ),
@@ -390,11 +453,98 @@ class _CreationScreenState extends State<CreationScreen> {
               child: DropdownButtonFormField<String>(
                 value: style,
                 decoration: const InputDecoration(labelText: "Style"),
-                items: _styles.map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis))).toList(),
-                onChanged: (v) => setState(() => style = v!),
+                items: stylesLivre.map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis))).toList(),
+                onChanged: (v) => setState(() {
+                  style = v!;
+                  if (nbPages > _maxPages.toDouble()) nbPages = _maxPages.toDouble();
+                }),
               ),
             ),
           ]),
+          if (_bd) ...[
+            const SizedBox(height: 14),
+            Card(
+              color: cs.surface,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text("Illustrations de la bande dessinée",
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 6),
+                  Text(
+                    "Une image par page, générée par l'IA Mistral (clé API requise).",
+                    style: TextStyle(color: cs.outline, fontSize: 12),
+                  ),
+                  const SizedBox(height: 10),
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(value: true, label: Text("IA libre"), icon: Icon(Icons.auto_awesome)),
+                      ButtonSegment(value: false, label: Text("Mes modèles"), icon: Icon(Icons.image_outlined)),
+                    ],
+                    selected: {styleLibre},
+                    onSelectionChanged: (s) => setState(() => styleLibre = s.first),
+                  ),
+                  if (styleLibre)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        "L'IA choisit un style graphique cohérent avec le genre et le ton du livre.",
+                        style: TextStyle(color: cs.outline, fontSize: 12),
+                      ),
+                    )
+                  else ...[
+                    const SizedBox(height: 10),
+                    if (modelesBd.isEmpty)
+                      Text(
+                        "Ajoutez 1 à 3 images modèles : leur style guidera toutes les planches.",
+                        style: TextStyle(color: cs.outline, fontSize: 12),
+                      )
+                    else
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (var i = 0; i < modelesBd.length; i++)
+                            Stack(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: Image.memory(
+                                    octetsDepuisDataUrl(modelesBd[i]),
+                                    width: 84,
+                                    height: 84,
+                                    fit: BoxFit.cover,
+                                  ),
+                                ),
+                                Positioned(
+                                  right: 0,
+                                  top: 0,
+                                  child: GestureDetector(
+                                    onTap: () => _retirerModele(i),
+                                    child: Container(
+                                      decoration: const BoxDecoration(
+                                        color: Colors.black54,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(Icons.close, size: 16, color: Colors.white),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: _ajouterModeles,
+                      icon: const Icon(Icons.add_photo_alternate_outlined),
+                      label: Text(modelesBd.isEmpty ? "Choisir des images modèles" : "Ajouter des images"),
+                    ),
+                  ],
+                ]),
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
           TextField(
             controller: _motsCles,
@@ -413,16 +563,23 @@ class _CreationScreenState extends State<CreationScreen> {
           ]),
           Slider(
             min: 4,
-            max: widget.reglages.maxPages.toDouble(),
-            divisions: widget.reglages.maxPages - 4,
-            value: nbPages,
+            max: _maxPages.toDouble(),
+            divisions: _maxPages - 4,
+            value: nbPages.clamp(4, _maxPages).toDouble(),
             label: "${nbPages.round()}",
             onChanged: (v) => setState(() => nbPages = v),
           ),
           Text(
-            "Le héros sera « $hero » (réglage du profil).",
+            _bd
+                ? "Plafond de ${plafondBd} pages pour la bande dessinée (une illustration par page)."
+                : "Le héros sera « $hero » (réglage du profil).",
             style: TextStyle(color: cs.outline, fontSize: 12),
           ),
+          if (_bd)
+            Text(
+              "Le héros sera « $hero » (réglage du profil).",
+              style: TextStyle(color: cs.outline, fontSize: 12),
+            ),
           const SizedBox(height: 20),
           FilledButton.icon(
             onPressed: _titre.text.trim().length > 1 ? _generer : null,
@@ -440,7 +597,16 @@ class _CreationScreenState extends State<CreationScreen> {
 class GenerationScreen extends StatefulWidget {
   final ConfigLivre cfg;
   final Reglages reglages;
-  const GenerationScreen({super.key, required this.cfg, required this.reglages});
+  final String livreId;
+  final List<String> modelesBd;
+
+  const GenerationScreen({
+    super.key,
+    required this.cfg,
+    required this.reglages,
+    required this.livreId,
+    this.modelesBd = const [],
+  });
 
   @override
   State<GenerationScreen> createState() => _GenerationScreenState();
@@ -449,6 +615,9 @@ class GenerationScreen extends StatefulWidget {
 class _GenerationScreenState extends State<GenerationScreen> {
   double progress = 0.05;
   String? erreur;
+  String etape = "Préparation";
+
+  bool get _api => widget.reglages.useApi && widget.reglages.apiKey.isNotEmpty;
 
   @override
   void initState() {
@@ -457,21 +626,86 @@ class _GenerationScreenState extends State<GenerationScreen> {
   }
 
   Future<void> _lancer() async {
-    setState(() { erreur = null; progress = 0.2; });
+    final cle = widget.reglages.apiKey;
+    setState(() {
+      erreur = null;
+      etape = "Écriture de l'histoire";
+      progress = 0.15;
+    });
     List<PageLivre>? pages;
-    if (widget.reglages.useApi && widget.reglages.apiKey.isNotEmpty) {
+    if (_api) {
       try {
-        setState(() => progress = 0.4);
-        pages = await Generateur.apiMistral(widget.cfg, widget.reglages.apiModel, widget.reglages.apiKey);
+        pages = await Generateur.apiMistral(widget.cfg, widget.reglages.apiModel, cle);
       } catch (e) {
         erreur = e.toString();
       }
     }
     pages ??= Generateur.simuler(widget.cfg);
+    if (widget.cfg.bd) await _illustrer(pages, cle);
     if (!mounted) return;
-    setState(() => progress = 1.0);
+    setState(() {
+      progress = 1.0;
+      etape = "Terminé";
+    });
     await Future.delayed(const Duration(milliseconds: 400));
     if (mounted) Navigator.pop(context, pages);
+  }
+
+  /// Une planche par page, séquentiellement pour afficher la progression.
+  /// On s'arrête après 3 échecs consécutifs (quota, modèle indisponible).
+  Future<void> _illustrer(List<PageLivre> pages, String cle) async {
+    if (!_api) return;
+    String? consigne;
+    if (!widget.cfg.styleLibre && widget.modelesBd.isNotEmpty) {
+      if (mounted) setState(() => etape = "Analyse des images modèles");
+      try {
+        consigne = await Generateur.consigneStyleBd(
+          widget.modelesBd,
+          widget.reglages.apiModel,
+          cle,
+        );
+      } catch (_) {
+        consigne = null;
+      }
+    }
+    String? agentId;
+    try {
+      agentId = await Generateur.agentImages(widget.reglages.apiModelImage, cle);
+    } catch (_) {
+      agentId = null;
+    }
+    if (agentId == null) return;
+    var echecs = 0;
+    for (var i = 0; i < pages.length; i++) {
+      if (echecs >= 3 || !mounted) break;
+      setState(() {
+        etape = "Illustration ${i + 1} / ${pages.length}";
+        progress = (i + 1) / pages.length;
+      });
+      try {
+        final octets = await Generateur.illustration(
+          agentId,
+          Generateur.promptIllustration(
+            titre: widget.cfg.titre,
+            hero: widget.cfg.hero,
+            page: i + 1,
+            total: pages.length,
+            scene: pages[i].texte,
+            consigneStyle: consigne,
+          ),
+          cle,
+        );
+        if (octets == null) {
+          echecs++;
+          continue;
+        }
+        final chemin = await Stockage.enregistrerIllustration(widget.livreId, i, octets);
+        pages[i] = pages[i].avecIllustration(chemin);
+        echecs = 0;
+      } catch (_) {
+        echecs++;
+      }
+    }
   }
 
   @override
@@ -490,11 +724,13 @@ class _GenerationScreenState extends State<GenerationScreen> {
               Text("« ${widget.cfg.titre} »", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
               const SizedBox(height: 6),
               Text(
-                widget.reglages.useApi && widget.reglages.apiKey.isNotEmpty
-                    ? "API Mistral · ${widget.reglages.apiModel}"
+                _api
+                    ? "API Mistral · ${widget.cfg.bd ? '${widget.reglages.apiModelImage} (images)' : widget.reglages.apiModel}"
                     : "Génération simulée (clé API dans Réglages pour l'API réelle)",
                 style: TextStyle(color: cs.outline, fontSize: 12),
               ),
+              const SizedBox(height: 4),
+              Text(etape, style: TextStyle(color: cs.outline, fontSize: 12)),
               const SizedBox(height: 16),
               LinearProgressIndicator(value: progress),
               if (erreur != null) ...[
@@ -659,6 +895,33 @@ class _LecteurScreenState extends State<LecteurScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 18),
                       child: Column(
                         children: [
+                  if (page.illustration != null) ...[
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: Image.file(
+                        File(page.illustration!),
+                        width: double.infinity,
+                        fit: BoxFit.fitWidth,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ] else if (widget.livre.style == styleBandeDessinee) ...[
+                    Container(
+                      height: 120,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: cs.surface,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        "Illustration absente (génération d'images indisponible)",
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: cs.outline, fontSize: 11),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                   Text("— ${idx + 1} / ${widget.livre.pages.length} —",
                       style: TextStyle(color: cs.outline, fontSize: 11, letterSpacing: 2)),
                   const SizedBox(height: 16),
@@ -795,12 +1058,13 @@ class _ReglagesScreenState extends State<ReglagesScreen> {
     super.dispose();
   }
 
-  Reglages _r({ThemeLecture? theme, double? fontSize, int? maxPages, String? apiModel, String? apiKey, bool? useApi, double? luminosite}) {
+  Reglages _r({ThemeLecture? theme, double? fontSize, int? maxPages, String? apiModel, String? apiModelImage, String? apiKey, bool? useApi, double? luminosite}) {
     return widget.reglages.copyWith(
       theme: theme,
       fontSize: fontSize,
       maxPages: maxPages,
       apiModel: apiModel,
+      apiModelImage: apiModelImage,
       apiKey: apiKey,
       useApi: useApi,
       luminosite: luminosite,
@@ -936,9 +1200,41 @@ class _ReglagesScreenState extends State<ReglagesScreen> {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text("Appeler l'API réelle à la création"),
-                  subtitle: Text("Modèle : ${r.apiModel}", style: TextStyle(color: cs.outline, fontSize: 12)),
+                  subtitle: Text(
+                    "Sans clé, la génération est simulée localement.",
+                    style: TextStyle(color: cs.outline, fontSize: 12),
+                  ),
                   value: r.useApi && r.apiKey.isNotEmpty,
                   onChanged: r.apiKey.isEmpty ? null : (v) => widget.onReglages(_r(useApi: v)),
+                ),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  value: r.apiModel,
+                  decoration: const InputDecoration(labelText: "Modèle de texte"),
+                  items: _modelesAvecValeur(modelesTexteMistral, r.apiModel)
+                      .map((m) => DropdownMenuItem(
+                            value: m.id,
+                            child: Text(m.libelle, overflow: TextOverflow.ellipsis),
+                          ))
+                      .toList(),
+                  onChanged: (v) => widget.onReglages(_r(apiModel: v!)),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: r.apiModelImage,
+                  decoration: const InputDecoration(labelText: "Modèle des illustrations (bande dessinée)"),
+                  items: _modelesAvecValeur(modelesImageMistral, r.apiModelImage)
+                      .map((m) => DropdownMenuItem(
+                            value: m.id,
+                            child: Text(m.libelle, overflow: TextOverflow.ellipsis),
+                          ))
+                      .toList(),
+                  onChanged: (v) => widget.onReglages(_r(apiModelImage: v!)),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  "Modèles hébergés par Mistral (La Plateforme), facturés sur votre clé BYOK.",
+                  style: TextStyle(color: cs.outline, fontSize: 11),
                 ),
               ]),
             ),

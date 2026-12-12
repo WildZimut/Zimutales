@@ -1,7 +1,7 @@
 name: zimutales
 description: "Liseuse Android de livres générés par IA (WildZimut) — Zimut + tales."
 publish_to: "none"
-version: 0.1.1+1
+version: 0.2.0+1
 
 environment:
   sdk: ^3.5.0
@@ -10,6 +10,10 @@ dependencies:
   flutter:
     sdk: flutter
   http: ^1.2.2
+  # Choisir des images modèles (bande dessinée) depuis l'appareil.
+  image_picker: ^1.1.2
+  # Écrire les planches générées à côté du reste des données de l'app.
+  path_provider: ^2.1.4
   shared_preferences: ^2.3.2
 
 dev_dependencies:
