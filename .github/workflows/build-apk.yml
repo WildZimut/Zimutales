@@ -108,6 +108,7 @@ jobs:
           ALIAS='${{ secrets.ANDROID_KEYSTORE_ALIAS }}'
           echo "::notice::Secrets lus : base64=${#B64} cars, password=${#PW} cars, alias='$ALIAS'"
           printf '%s' "$B64" | tr -d ' \t\r\n' | base64 -d > android/app/zimutales-release.p12 || { echo "::error::Décodage base64 de ANDROID_KEYSTORE_BASE64 impossible (${#B64} cars reçus)"; exit 1; }
+          { echo "b64_len=${#B64}"; echo "pw_len=${#PW}"; echo "alias=$ALIAS"; echo "p12_bytes=$(stat -c%s android/app/zimutales-release.p12 2>/dev/null)"; echo "p12_sha256=$(sha256sum android/app/zimutales-release.p12 2>/dev/null | cut -d' ' -f1)"; } > secret-diag.txt
           echo "::notice::p12 reconstitué : $(stat -c%s android/app/zimutales-release.p12) octets, sha256=$(sha256sum android/app/zimutales-release.p12 | cut -d' ' -f1), magic=$(head -c 2 android/app/zimutales-release.p12 | od -An -tx1 | tr -d ' \n')"
           printf 'storeFile=zimutales-release.p12\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$PW" "$ALIAS" "$PW" > android/key.properties
           if keytool -list -v -keystore android/app/zimutales-release.p12 -storetype PKCS12 -storepass "$PW" > keytool-list.log 2>&1; then
@@ -267,3 +268,23 @@ jobs:
         with:
           name: zimutales-release-aab
           path: ${{ env.AAB_FINAL }}
+
+      # Diagnostic : pousser les logs (jamais les secrets) sur la branche diag-signature
+      # pour pouvoir lire l'erreur exacte sans être connecté à GitHub.
+      - name: Pousser les logs de diagnostic (branche diag-signature)
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p diag
+          for f in secret-diag.txt keytool-list.log build-apk.log build-aab.log apksigner.log; do
+            [ -f "$f" ] && cp "$f" diag/
+          done
+          echo "run=${GITHUB_RUN_NUMBER} sha=${GITHUB_SHA} event=${GITHUB_EVENT_NAME} avec_keystore=${AVEC_KEYSTORE}" > diag/run.txt
+          git config user.email "ci@wildzimut.fr"
+          git config user.name "ci-diag"
+          git checkout -B diag-signature
+          git add diag
+          git commit -m "diag run ${GITHUB_RUN_NUMBER}" || true
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:diag-signature || echo "::warning::push diag échoué"
