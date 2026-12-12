@@ -1,0 +1,51 @@
+Keystore type: PKCS12
+Keystore provider: SUN
+
+Your keystore contains 1 entry
+
+Alias name: zimutales
+Creation date: Dec 12, 2026
+Entry type: PrivateKeyEntry
+Certificate chain length: 1
+Certificate[1]:
+Owner: CN=Zimutales Release, OU=Android, O=WildZimut, C=FR
+Issuer: CN=Zimutales Release, OU=Android, O=WildZimut, C=FR
+Serial number: 37bc43cd9e0a472c5f39096884bc9b20ba407966
+Valid from: Sat Dec 12 15:14:38 UTC 2026 until: Wed Apr 29 15:14:38 UTC 2054
+Certificate fingerprints:
+	 SHA1: 83:F5:D9:62:8B:3F:5B:69:64:FA:72:80:29:F6:5B:37:F9:9E:97:E5
+	 SHA256: 64:BD:4C:05:D6:14:16:17:13:B6:B2:D8:49:3A:29:2B:CB:A5:00:EC:60:64:91:93:DA:8F:E1:92:E3:A1:42:44
+Signature algorithm name: SHA256withRSA
+Subject Public Key Algorithm: 2048-bit RSA key
+Version: 3
+
+Extensions: 
+
+#1: ObjectId: 2.5.29.35 Criticality=false
+AuthorityKeyIdentifier [
+KeyIdentifier [
+0000: 20 09 06 7F A3 5C 82 26   3E B6 33 E5 EC B1 CA A9   ....\.&>.3.....
+0010: B4 B0 DB 36                                        ...6
+]
+]
+
+#2: ObjectId: 2.5.29.19 Criticality=true
+BasicConstraints:[
+  CA:true
+  PathLen: no limit
+]
+
+#3: ObjectId: 2.5.29.14 Criticality=false
+SubjectKeyIdentifier [
+KeyIdentifier [
+0000: 20 09 06 7F A3 5C 82 26   3E B6 33 E5 EC B1 CA A9   ....\.&>.3.....
+0010: B4 B0 DB 36                                        ...6
+]
+]
+
+
+
+*******************************************
+*******************************************
+
+
