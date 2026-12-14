@@ -420,9 +420,12 @@ class _CreationScreenState extends State<CreationScreen> {
         : "le héros";
     return Scaffold(
       appBar: AppBar(title: const Text("Nouveau livre"), backgroundColor: cs.surface),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: Column(
         children: [
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
           TextField(
             controller: _titre,
             decoration: const InputDecoration(labelText: "Titre"),
@@ -573,7 +576,7 @@ class _CreationScreenState extends State<CreationScreen> {
           ),
           Text(
             _bd
-                ? "Plafond de ${plafondBd} pages pour la bande dessinée (une illustration par page)."
+                ? "Plafond de $plafondBd pages pour la bande dessinée (une illustration par page)."
                 : "Le héros sera « $hero » (réglage du profil).",
             style: TextStyle(color: cs.outline, fontSize: 12),
           ),
@@ -582,11 +585,20 @@ class _CreationScreenState extends State<CreationScreen> {
               "Le héros sera « $hero » (réglage du profil).",
               style: TextStyle(color: cs.outline, fontSize: 12),
             ),
-          const SizedBox(height: 20),
-          FilledButton.icon(
-            onPressed: _titre.text.trim().length > 1 ? _generer : null,
-            icon: const Icon(Icons.auto_awesome),
-            label: const Text("Générer avec l'IA"),
+              const SizedBox(height: 20),
+            ],
+          ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _titre.text.trim().length > 1 ? _generer : null,
+                icon: const Icon(Icons.auto_awesome),
+                label: const Text("Générer avec l'IA"),
+              ),
+            ),
           ),
         ],
       ),
