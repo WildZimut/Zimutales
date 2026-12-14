@@ -443,8 +443,9 @@ class _CreationScreenState extends State<CreationScreen> {
             Expanded(
               child: DropdownButtonFormField<String>(
                 value: genre,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: "Genre"),
-                items: genresLivre.map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
+                items: genresLivre.map((g) => DropdownMenuItem(value: g, child: Text(g, overflow: TextOverflow.ellipsis))).toList(),
                 onChanged: (v) => setState(() => genre = v!),
               ),
             ),
@@ -452,6 +453,7 @@ class _CreationScreenState extends State<CreationScreen> {
             Expanded(
               child: DropdownButtonFormField<String>(
                 value: style,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: "Style"),
                 items: stylesLivre.map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis))).toList(),
                 onChanged: (v) => setState(() {
