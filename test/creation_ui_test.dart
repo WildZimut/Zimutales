@@ -23,17 +23,17 @@ Future<void> _choisirStyleBandeDessinee(WidgetTester tester) async {
 void _diagnostique(WidgetTester tester, String tag) {
   final card = find.byType(Card);
   if (card.evaluate().isNotEmpty) {
-    debugPrint("DIAG $tag card size=${tester.getSize(card.first)} top=${tester.getTopLeft(card.first)}");
+    debugPrint("DIAG " + tag + " card size=" + tester.getSize(card.first).toString() + " top=" + tester.getTopLeft(card.first).dy.toString());
   }
   for (final label in ["Mots-clés", "Synopsis / pitch (optionnel)", "Nombre de pages", "Générer avec l'IA"]) {
     final f = find.text(label);
     if (f.evaluate().isNotEmpty) {
-      debugPrint("DIAG $tag "$label" top=${tester.getTopLeft(f.first).dy} size=${tester.getSize(f.first)}");
+      debugPrint("DIAG " + tag + " [" + label + "] top=" + tester.getTopLeft(f.first).dy.toString() + " size=" + tester.getSize(f.first).toString());
     } else {
-      debugPrint("DIAG $tag "$label" ABSENT");
+      debugPrint("DIAG " + tag + " [" + label + "] ABSENT");
     }
   }
-  debugPrint("DIAG $tag TextFields=${find.byType(TextField).evaluate().length} Sliders=${find.byType(Slider).evaluate().length}");
+  debugPrint("DIAG " + tag + " TextFields=" + find.byType(TextField).evaluate().length.toString() + " Sliders=" + find.byType(Slider).evaluate().length.toString());
 }
 
 void main() {
